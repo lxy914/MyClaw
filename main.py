@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 from tavily import TavilyClient
@@ -8,6 +9,14 @@ from langchain_cloudflare.chat_models import ChatCloudflareWorkersAI
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 from datetime import datetime
+import re
+import platform
+from pathlib import Path
+
+# 固定获取当前脚本的文件夹
+BASE_DIR = Path(__file__).parent.resolve()
+# 技能文件夹绝对路径（无论在哪运行都精准定位）
+SKILLS_DIR = BASE_DIR / "skills"
 
 # 颜色代码
 class Colors:
@@ -19,6 +28,84 @@ class Colors:
     ENDC = '\033[0m'
     BOLD = '\033[1m'
     UNDERLINE = '\033[4m'
+
+class SkillManager:
+    def __init__(self, skills_dir="skills"):
+        self.skills_dir = Path(skills_dir)
+        self.skills = {}
+        self._initialize()
+    
+    def _initialize(self):
+        """初始化技能管理器"""
+        if not self.skills_dir.exists():
+            self.skills_dir.mkdir(parents=True, exist_ok=True)
+        self.load_all_skills()
+    
+    def load_all_skills(self):
+        """加载所有技能"""
+        self.skills = {}
+        
+        try:
+            # 扫描技能目录
+            for skill_dir in self.skills_dir.iterdir():
+                if skill_dir.is_dir():
+                    skill_file = skill_dir / "SKILL.md"
+                    if skill_file.exists():
+                        self._load_skill(skill_dir.name, skill_file)
+        except Exception as e:
+            print(f"{Colors.FAIL}加载技能时出错: {e}{Colors.ENDC}")
+    
+    def _load_skill(self, skill_name, skill_file):
+        """加载单个技能"""
+        try:
+            content = skill_file.read_text(encoding="utf-8")
+            skill_data = self._parse_skill_file(content)
+            
+            if skill_data:
+                # 添加技能文件的绝对路径
+                skill_data['path'] = str(skill_file.resolve())
+                self.skills[skill_name] = skill_data
+                print(f"{Colors.OKGREEN}加载技能: {skill_name}{Colors.ENDC}")
+            else:
+                print(f"{Colors.WARNING}技能格式错误: {skill_name}{Colors.ENDC}")
+        except Exception as e:
+            print(f"{Colors.FAIL}加载技能 {skill_name} 时出错: {e}{Colors.ENDC}")
+    
+    def _parse_skill_file(self, content):
+        """解析SKILL.md文件的YAML front matter"""
+        skill_data = {}
+        
+        # 解析YAML front matter
+        front_matter_match = re.search(r'^---\n([\s\S]*?)\n---', content)
+        if front_matter_match:
+            front_matter = front_matter_match.group(1)
+            # 提取name和description
+            name_match = re.search(r'name:\s*(.+)$', front_matter, re.MULTILINE)
+            if name_match:
+                skill_data['name'] = name_match.group(1).strip()
+            
+            desc_match = re.search(r'description:\s*(.+)$', front_matter, re.MULTILINE)
+            if desc_match:
+                skill_data['description'] = desc_match.group(1).strip()
+        
+        return skill_data if 'name' in skill_data else None
+    
+    def get_skills_prompt(self):
+        """生成技能提示词"""
+        if not self.skills:
+            return ""
+        
+        skill_list = []
+        for skill_name, skill_data in self.skills.items():
+            skill_list.append({
+                "name": skill_data.get('name', skill_name),
+                "description": skill_data.get('description', '无描述'),
+                "path": skill_data.get('path', '未知')
+            })
+    
+        return "\n".join(str(skill) for skill in skill_list)
+
+
 
 @tool
 def read_file(path: str) -> str:
@@ -100,35 +187,54 @@ def get_weather(city: str) -> str:
     except Exception as e:
         return f"Error querying weather: {e}"
 
-@tool
-def tavily_search(query: str, search_depth: str = "basic") -> str:
-    """
-    使用 Tavily 搜索引擎获取实时网络信息。
-    参数：
-    - query: 搜索关键词
-    - search_depth: 搜索深度，'basic' 或 'advanced'
-    """
-    client = TavilyClient(os.getenv("TAVILY_API_KEY"))
-    response = client.search(query=query, search_depth=search_depth)
+# @tool
+# def tavily_search(query: str, search_depth: str = "basic") -> str:
+#     """
+#     使用 Tavily 搜索引擎获取实时网络信息。
+#     参数：
+#     - query: 搜索关键词
+#     - search_depth: 搜索深度，'basic' 或 'advanced'
+#     """
+#     client = TavilyClient(os.getenv("TAVILY_API_KEY"))
+#     response = client.search(query=query, search_depth=search_depth)
 
-    # 格式化结果（同方式一）
-    results = response.get("results", [])
-    if not results:
-        return "未找到结果"
+#     # 格式化结果（同方式一）
+#     results = response.get("results", [])
+#     if not results:
+#         return "未找到结果"
 
-    return "\n".join([
-        f"【{i+1}】{r['title']}\n链接：{r['url']}\n摘要：{r['content']}\n"
-        for i, r in enumerate(results)
-    ])
+#     return "\n".join([
+#         f"【{i+1}】{r['title']}\n链接：{r['url']}\n摘要：{r['content']}\n"
+#         for i, r in enumerate(results)
+#     ])
 
 
 
-tools = [read_file, write_file, list_dir, execute_shell,get_weather,tavily_search]
+tools = [read_file, write_file, list_dir, execute_shell,get_weather]
 
 
 class OpenClawAgent:
-    def __init__(self,model_name: str,system_prompt: str):
+    def __init__(self,model_name: str):
         self.llm = ChatCloudflareWorkersAI(model_name=model_name)
+        
+        # 初始化技能管理器
+        self.skill_manager = SkillManager()
+        # 获取技能提示词
+        skills_prompt = self.skill_manager.get_skills_prompt()
+        system_prompt = f"""
+        # 身份认知
+        你是一个由lxy开发的智能助手,你可以根据用户的指令执行各种任务,一般都要称呼用户为老板。
+        # 技能扩展
+        你可以使用如下技能（每个技能都有一个描述,你可以根据描述触发对应的技能,触发技能时必须加载对应的SKILL.md文件,并根据里面的内容执行对应的操作）：
+        {skills_prompt}
+        # 当前环境状态
+        当前时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+        当前系统：{platform.system()}
+        当前运行路径：{BASE_DIR}
+        当前技能目录：{SKILLS_DIR}
+        """
+        print(system_prompt)
+        # 使用内置工具创建代理
         self.agent = create_agent(model=self.llm,tools=tools,system_prompt=system_prompt)
         self.messages = []
     
@@ -171,9 +277,9 @@ def print_header():
     """打印启动头部信息"""
     print()
     print(f"{Colors.HEADER}{Colors.BOLD}╔══════════════════════════════════════════════════════════════╗{Colors.ENDC}")
-    print(f"{Colors.HEADER}{Colors.BOLD}║                                                          ║{Colors.ENDC}")
-    print(f"{Colors.HEADER}{Colors.BOLD}║                🎯 OpenClaw Agent v1.0                  ║{Colors.ENDC}")
-    print(f"{Colors.HEADER}{Colors.BOLD}║                                                          ║{Colors.ENDC}")
+    print(f"{Colors.HEADER}{Colors.BOLD}║                                                              ║{Colors.ENDC}")
+    print(f"{Colors.HEADER}{Colors.BOLD}║                🎯 OpenClaw Agent v1.0                        ║{Colors.ENDC}")
+    print(f"{Colors.HEADER}{Colors.BOLD}║                                                              ║{Colors.ENDC}")
     print(f"{Colors.HEADER}{Colors.BOLD}╚══════════════════════════════════════════════════════════════╝{Colors.ENDC}")
     print()
     print(f"{Colors.OKBLUE}📁 功能：文件操作、目录浏览、命令执行、天气查询、网络搜索{Colors.ENDC}")
@@ -184,8 +290,7 @@ def print_header():
 
 if __name__ == "__main__":
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    agent = OpenClawAgent(model_name="@cf/zai-org/glm-4.7-flash",system_prompt=f"你是一个有用的助手,当前真实时间：{now}，请基于该时间回答时间相关问题。")
-    # agent = OpenClawAgent(model_name="google-ai-studio/gemini-3.1-pro-preview")
+    agent = OpenClawAgent(model_name="@cf/zai-org/glm-4.7-flash")
 
     print_header()
     

@@ -8,3 +8,12 @@ wheels/
 
 # Virtual environments
 .venv
+
+# IDE
+.vscode/
+.idea/
+
+# Generated/Output files
+.trae/
+news_output.txt
+skills/
