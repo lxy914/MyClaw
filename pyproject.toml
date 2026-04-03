@@ -7,5 +7,6 @@ requires-python = ">=3.13.3"
 dependencies = [
     "langchain>=1.2.14",
     "langchain-cloudflare>=0.3.1",
+    "langchain-openai>=1.1.12",
     "tavily-python>=0.7.23",
 ]

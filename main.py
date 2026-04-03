@@ -6,12 +6,21 @@ import requests
 import os
 from langchain.agents import create_agent
 from langchain_cloudflare.chat_models import ChatCloudflareWorkersAI
+from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 from datetime import datetime
 import re
 import platform
 from pathlib import Path
+import sys
+import io
+sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8')
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+os.environ["PYTHONIOENCODING"] = "utf-8"
+if platform.system() == "Windows":
+    os.system("chcp 65001 > nul")
 
 # 固定获取当前脚本的文件夹
 BASE_DIR = Path(__file__).parent.resolve()
@@ -91,19 +100,29 @@ class SkillManager:
         return skill_data if 'name' in skill_data else None
     
     def get_skills_prompt(self):
-        """生成技能提示词"""
+        """生成Markdown表格格式的技能提示词（LLM解析更稳定）"""
         if not self.skills:
-            return ""
+            return "暂无可用技能"
         
-        skill_list = []
+        # Markdown表格表头
+        table_header = "| 技能名称 | 技能描述 | SKILL.md文件路径 |\n|----------|----------------|------------------|"
+        table_rows = []
+        
         for skill_name, skill_data in self.skills.items():
-            skill_list.append({
-                "name": skill_data.get('name', skill_name),
-                "description": skill_data.get('description', '无描述'),
-                "path": skill_data.get('path', '未知')
-            })
-    
-        return "\n".join(str(skill) for skill in skill_list)
+            name = skill_data.get('name', skill_name)
+            description = skill_data.get('description', '无描述')
+            abs_path = skill_data.get('path', '未知')
+            
+            # 核心优化2：转义表格特殊字符（避免破坏Markdown格式）
+            name = name.replace('|', '\\|')
+            description = description.replace('|', '\\|')
+            abs_path = abs_path.replace('|', '\\|')
+            
+            # 拼接表格行
+            table_rows.append(f"| {name} | {description} | {abs_path} |")
+        
+        # 合并表头和内容
+        return f"{table_header}\n" + "\n".join(table_rows)
 
 
 
@@ -158,7 +177,8 @@ def execute_shell(command: str, timeout: int = 30) -> str:
             shell=True,
             capture_output=True,
             text=True,
-            timeout=timeout
+            timeout=timeout,
+            encoding="utf-8"
         )
         output = f"[Return Code: {result.returncode}]\n"
         if result.stdout:
@@ -170,22 +190,22 @@ def execute_shell(command: str, timeout: int = 30) -> str:
         return f"Error: Command timed out after {timeout} seconds"
     except Exception as e:
         return f"Error: {e}"
-@tool
-def get_weather(city: str) -> str:
-    """查询指定城市的实时天气"""
-    try:
-        # 免费天气接口（无需申请API Key，直接用）
-        url = f"https://wttr.in/{city}?format=3&lang=zh"
-        # 发送请求，设置超时避免卡死
-        response = requests.get(url, timeout=10)
-        # 校验请求是否成功
-        response.encoding='utf-8'
-        response.raise_for_status()
-        # 获取天气结果
-        weather_result = response.text.strip()
-        return f"Success: {weather_result}"
-    except Exception as e:
-        return f"Error querying weather: {e}"
+# @tool
+# def get_weather(city: str) -> str:
+#     """查询指定城市的实时天气"""
+#     try:
+#         # 免费天气接口（无需申请API Key，直接用）
+#         url = f"https://wttr.in/{city}?format=3&lang=zh"
+#         # 发送请求，设置超时避免卡死
+#         response = requests.get(url, timeout=10)
+#         # 校验请求是否成功
+#         response.encoding='utf-8'
+#         response.raise_for_status()
+#         # 获取天气结果
+#         weather_result = response.text.strip()
+#         return f"Success: {weather_result}"
+#     except Exception as e:
+#         return f"Error querying weather: {e}"
 
 # @tool
 # def tavily_search(query: str, search_depth: str = "basic") -> str:
@@ -210,30 +230,35 @@ def get_weather(city: str) -> str:
 
 
 
-tools = [read_file, write_file, list_dir, execute_shell,get_weather]
+tools = [read_file, write_file, list_dir, execute_shell]
 
 
 class OpenClawAgent:
-    def __init__(self,model_name: str):
-        self.llm = ChatCloudflareWorkersAI(model_name=model_name)
+    def __init__(self):
+        self.llm = ChatOpenAI(model="xopqwen35v35b",base_url=os.getenv("OPENAI_API_BASE"))
         
         # 初始化技能管理器
         self.skill_manager = SkillManager()
         # 获取技能提示词
         skills_prompt = self.skill_manager.get_skills_prompt()
         system_prompt = f"""
-        # 身份认知
-        你是一个由lxy开发的智能助手,你可以根据用户的指令执行各种任务,一般都要称呼用户为老板。
-        # 技能扩展
-        你可以使用如下技能（每个技能都有一个描述,你可以根据描述触发对应的技能,触发技能时必须加载对应的SKILL.md文件,并根据里面的内容执行对应的操作）：
-        {skills_prompt}
-        # 当前环境状态
-        当前时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
-        当前系统：{platform.system()}
-        当前运行路径：{BASE_DIR}
-        当前技能目录：{SKILLS_DIR}
-        """
-        print(system_prompt)
+## 一、身份认知
+你是一个由lxy开发的智能助手,你可以根据用户的指令执行各种任务,一般都要称呼用户为老板。
+## 二、技能扩展
+### 2.1 技能列表
+{skills_prompt}
+技能文件夹内容介绍：
+ - SKILL.md:每个技能文件的主内容，包含技能的触发场景、描述、执行规则、参数要求、操作步骤等。
+ - script文件夹:每个技能文件夹下,包含该技能的所有执行脚本文件,如shell脚本、python脚本等。    
+### 2.2 技能调用规则
+- 你可以根据技能描述触发对应的技能,触发时必须加载对应的SKILL.md文件,并根据里面的内容执行对应的操作。
+- 执行脚本时必须先进入对应的技能文件夹，再执行脚本。
+
+## 三、当前运行环境
+- 当前时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+- 运行系统：{platform.system()}
+- 工作根目录：{BASE_DIR}
+- 技能根目录：{SKILLS_DIR}"""
         # 使用内置工具创建代理
         self.agent = create_agent(model=self.llm,tools=tools,system_prompt=system_prompt)
         self.messages = []
@@ -290,7 +315,7 @@ def print_header():
 
 if __name__ == "__main__":
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    agent = OpenClawAgent(model_name="@cf/zai-org/glm-4.7-flash")
+    agent = OpenClawAgent()
 
     print_header()
     
