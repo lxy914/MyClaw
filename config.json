@@ -1,0 +1,7 @@
+{
+    "openai": {
+        "api_key": "sk-ODg2LTIxNDc0ODYzOTc3LTE3NzMzNjM5Mjg5NjY=",
+        "base_url": "https://api.scnet.cn/api/llm/v1",
+        "model": "MiniMax-M2.5"
+    }
+}
