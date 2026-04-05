@@ -1,9 +1,10 @@
-from datetime import datetime
 from config import Colors
-from agent import OpenClawAgent
+from agent import MyClaw
+import sys
 
-def print_header():
-    """打印启动头部信息"""
+
+def agent_mode(agent: MyClaw):
+    """本地交互模式"""
     print()
     print(f"{Colors.HEADER}{Colors.BOLD}╔══════════════════════════════════════════════════════════════╗{Colors.ENDC}")
     print(f"{Colors.HEADER}{Colors.BOLD}║                                                              ║{Colors.ENDC}")
@@ -13,15 +14,8 @@ def print_header():
     print()
     print(f"{Colors.OKBLUE}📁 功能：文件操作、目录浏览、命令执行、天气查询、网络搜索{Colors.ENDC}")
     print(f"{Colors.OKBLUE}💡 指令：quit (退出) | reset (清空上下文){Colors.ENDC}")
-    print(f"{Colors.OKBLUE}⏰ 当前时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{Colors.ENDC}")
     print()
     print(f"{Colors.HEADER}{'=' * 60}{Colors.ENDC}")
-
-if __name__ == "__main__":
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    agent = OpenClawAgent()
-
-    print_header()
     
     while True:
         try:
@@ -72,3 +66,50 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"{Colors.FAIL}❌ 错误：{str(e)}{Colors.ENDC}")
             continue
+
+def gateway_mode(agent: MyClaw):
+    """网关模式"""
+    import asyncio
+    import os
+    import botpy
+    from botpy import logging
+    from botpy.message import C2CMessage
+    from config import CONFIG
+    _log = logging.get_logger()
+    
+    class MyClient(botpy.Client):
+        async def on_ready(self):
+            _log.info(f"robot 「{self.robot.name}」 on_ready!")
+
+        async def on_c2c_message_create(self, message: C2CMessage):
+            _log.info(f"收到消息：{message.content}")
+            reply_content = await asyncio.to_thread(agent.chat, message.content)
+            _log.info(f"回复消息：{reply_content}")
+            await message._api.post_c2c_message(
+                openid=message.author.user_openid, 
+                msg_type=0, msg_id=message.id, 
+                content=reply_content
+            )
+    
+    # 通过kwargs，设置需要监听的事件通道
+    intents = botpy.Intents(public_messages=True)
+    client = MyClient(intents=intents)
+    client.run(appid=CONFIG["qq"]["appid"], secret=CONFIG["qq"]["secret"])
+
+if __name__ == "__main__":
+    agent = MyClaw()
+    # 打印所有命令行参数
+    print("所有参数：", sys.argv)
+    # 读取第1个参数（脚本名之后的第一个值）
+    if len(sys.argv) > 1:
+        mode = sys.argv[1]
+        if mode.lower() == "agent":
+            agent_mode(agent)
+        elif mode.lower() == "gateway":
+            gateway_mode(agent)
+        else:
+            print("未知模式：", mode)
+    else:
+        print("请输入启动参数:")
+        print(" agent本地交互模式")
+        print(" gateway网关模式")

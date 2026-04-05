@@ -4,12 +4,12 @@ import os
 import json
 
 # 固定获取当前脚本的文件夹
-BASE_DIR = Path(__file__).parent.parent.resolve()
+BASE_DIR = Path(__file__).parent.resolve()
 # 技能文件夹绝对路径（无论在哪运行都精准定位）
 SKILLS_DIR = BASE_DIR / "skills"
 # 配置文件路径
 CONFIG_FILE = BASE_DIR / "config.json"
-print(BASE_DIR)
+
 # 颜色代码
 class Colors:
     HEADER = '\033[95m'

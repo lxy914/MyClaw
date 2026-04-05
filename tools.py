@@ -66,3 +66,5 @@ def execute_shell(command: str, timeout: int = 30) -> str:
         return f"Error: Command timed out after {timeout} seconds"
     except Exception as e:
         return f"Error: {e}"
+        
+tool_list = [read_file, write_file, list_dir, execute_shell]
