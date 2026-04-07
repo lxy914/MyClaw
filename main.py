@@ -94,12 +94,14 @@ def gateway_mode(agent: MyClaw):
     # 通过kwargs，设置需要监听的事件通道
     intents = botpy.Intents(public_messages=True)
     client = MyClient(intents=intents)
-    client.run(appid=CONFIG["qq"]["appid"], secret=CONFIG["qq"]["secret"])
+    appid = CONFIG["qq"]["appid"]
+    secret = CONFIG["qq"]["secret"]
+    if not appid or not secret:
+        raise ValueError("QQ配置文件中缺少必要的参数: appid, secret")
+    client.run(appid=appid, secret=secret)
 
 if __name__ == "__main__":
     agent = MyClaw()
-    # 打印所有命令行参数
-    print("所有参数：", sys.argv)
     # 读取第1个参数（脚本名之后的第一个值）
     if len(sys.argv) > 1:
         mode = sys.argv[1]

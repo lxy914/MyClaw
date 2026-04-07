@@ -3,8 +3,7 @@ from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage
 from datetime import datetime
 import platform
-import os
-from config import Colors, BASE_DIR, SKILLS_DIR, CONFIG
+from config import Colors, CONFIG
 from skills import SkillManager
 from tools import tool_list
 
@@ -15,7 +14,12 @@ class MyClaw:
         api_key = openai_config.get('api_key')
         base_url = openai_config.get('base_url')
         model = openai_config.get('model')
-
+        if not api_key:
+            raise ValueError("OpenAI配置文件中缺少必要的参数: api_key")
+        if not base_url:
+            raise ValueError("OpenAI配置文件中缺少必要的参数: base_url")
+        if not model:
+            raise ValueError("OpenAI配置文件中缺少必要的参数: model")
         
         llm = ChatOpenAI(model=model, base_url=base_url, api_key=api_key)
         

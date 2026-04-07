@@ -33,6 +33,19 @@ def load_config():
             return {}
     else:
         print(f"{Colors.WARNING}配置文件不存在: {CONFIG_FILE}{Colors.ENDC}")
+        # 创建一个空配置文件
+        with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
+            json.dump({
+                "openai": {
+                    "api_key": "",
+                    "base_url": "",
+                    "model": ""
+                },
+                "qq":{
+                    "appid": "",
+                    "secret": ""
+                }
+            }, f, ensure_ascii=False)
         return {}
 
 # 配置数据
