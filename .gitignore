@@ -15,3 +15,5 @@ wheels/
 
 # Generated/Output files
 .trae/
+
+config.json
