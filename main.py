@@ -70,7 +70,6 @@ def agent_mode(agent: MyClaw):
 def gateway_mode(agent: MyClaw):
     """网关模式"""
     import asyncio
-    import os
     import botpy
     from botpy import logging
     from botpy.message import C2CMessage
