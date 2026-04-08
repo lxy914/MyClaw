@@ -84,9 +84,8 @@ def gateway_mode(agent: MyClaw):
             _log.info(f"收到消息：{message.content}")
             reply_content = await asyncio.to_thread(agent.chat, message.content)
             _log.info(f"回复消息：{reply_content}")
-            await message._api.post_c2c_message(
-                openid=message.author.user_openid, 
-                msg_type=0, msg_id=message.id, 
+            await message.reply(
+                msg_type=0,
                 content=reply_content
             )
     
